@@ -58,3 +58,7 @@
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+.colorDot { display: inline-block; flex: none; border-radius: 50%; vertical-align: middle; box-shadow: 0 0 0 1px rgba(127, 127, 127, 0.35); }
+/* Sin color elegido: aro discontinuo, para distinguir «automático» de un color concreto. */
+.colorDotAuto { background: transparent; border: 1.5px dashed var(--text-tertiary); box-shadow: none; }

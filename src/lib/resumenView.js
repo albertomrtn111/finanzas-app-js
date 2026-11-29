@@ -50,13 +50,14 @@ export function selectableYears({ first: firstYear, last }, selectedYear, curren
     return Array.from({ length: to - from + 1 }, (_, i) => to - i);
 }
 
-// Reparte una lista {name, value} en porciones con color fijo por posición: las 5 mayores y «Otras».
-export function toSlices(items, otherLabel = 'Otras') {
+// Reparte una lista {name, value} en porciones: las 5 mayores y «Otras». Cada categoría lleva el color
+// que eligió el usuario (colors: nombre → #rrggbb); las que no tienen, el de su posición en la paleta.
+export function toSlices(items, otherLabel = 'Otras', colors = {}) {
     const positive = items.filter(item => item.value > 0);
     const total = positive.reduce((sum, item) => sum + item.value, 0);
     const shown = positive.length > MAX_SLICES ? positive.slice(0, MAX_SLICES - 1) : positive;
     const rest = positive.slice(shown.length);
-    const slices = shown.map((item, index) => ({ name: item.name, value: item.value, color: `var(--chart-${index + 1})` }));
+    const slices = shown.map((item, index) => ({ name: item.name, value: item.value, color: colors[item.name] || `var(--chart-${index + 1})` }));
     if (rest.length) {
         const value = Math.round(rest.reduce((sum, item) => sum + item.value, 0) * 100) / 100;
         slices.push({ name: `${otherLabel} (${rest.length})`, value, color: 'var(--chart-other)', members: rest.map(item => item.name) });
@@ -86,8 +87,8 @@ function smartAlerts({ budget, totals }) {
 }
 
 // summary: resultado de computePersonalSummary para el periodo, con la serie del año entero.
-// years: { first, last } de recordYears().
-export function buildResumenView({ summary, years, period, today }) {
+// years: { first, last } de recordYears(). categoryColors: nombre → color elegido de las categorías de gasto.
+export function buildResumenView({ summary, years, period, today, categoryColors = {} }) {
     const { totals, budget, comparison } = summary;
     const currentYear = Number(today.slice(0, 4));
     const currentMonth = Number(today.slice(5, 7)) - 1;
@@ -116,6 +117,7 @@ export function buildResumenView({ summary, years, period, today }) {
         },
         budget: {
             ...budget,
+            categories: (budget.categories || []).map(cat => ({ ...cat, color: categoryColors[cat.category] ?? null })),
             ratio: budget.ratio ?? 0,
             projected: isRunningMonth && summary.period.partial && todayDay > 0
                 ? Math.round((budget.spent / todayDay) * daysInMonth * 100) / 100
@@ -127,7 +129,7 @@ export function buildResumenView({ summary, years, period, today }) {
                 month: `${period.year}-${String(m.month + 1).padStart(2, '0')}`,
                 income: m.income, expenses: m.expenses, savings: m.savings,
             })),
-            categories: toSlices(summary.byCategory.map(c => ({ name: c.category, value: c.spent }))),
+            categories: toSlices(summary.byCategory.map(c => ({ name: c.category, value: c.spent })), 'Otras', categoryColors),
             types: typeSlices(summary.byType),
         },
     };

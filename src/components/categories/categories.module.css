@@ -1,0 +1,19 @@
+.picker { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.swatch {
+  width: 36px; height: 36px; border-radius: 50%; cursor: pointer; flex: none;
+  border: 2px solid transparent; box-shadow: 0 0 0 1px rgba(127, 127, 127, 0.4) inset;
+  transition: transform var(--transition-fast);
+}
+.swatch:hover { transform: scale(1.08); }
+.auto { background: transparent; border: 2px dashed var(--text-tertiary); box-shadow: none; }
+.selected { outline: 3px solid var(--primary); outline-offset: 2px; }
+.customRow { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.customLabel { font-size: 0.875rem; color: var(--text-secondary); }
+.customInput { width: 44px; height: 36px; padding: 2px; border: 1px solid var(--border-color); border-radius: var(--border-radius-sm); background: var(--bg-primary); cursor: pointer; }
+.current { font-size: 0.8125rem; color: var(--text-tertiary); }
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+.itemName { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.itemActions { display: flex; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
+@media (prefers-reduced-motion: reduce) { .swatch { transition: none; } .swatch:hover { transform: none; } }

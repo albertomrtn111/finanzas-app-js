@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requirePersonalUser } from '@/lib/session';
-import { createLogged, logChange, webContext } from '@/lib/changeLog';
+import { createLogged, logChange, newBatchId, renameCategory, updateLogged, webContext } from '@/lib/changeLog';
+import { parseCategoryColor } from '@/lib/categoryColors';
 
 const ENTITY = { income: 'income_category', expense: 'expense_category' };
 import prisma from '@/lib/db';
@@ -45,13 +46,16 @@ export async function POST(request) {
         const auth = await requirePersonalUser();
         if (auth.response) return auth.response;
         const { userId } = auth;
-        const { name, type } = await request.json().catch(() => ({}));
+        const { name, type, color } = await request.json().catch(() => ({}));
 
         if (!validType(type) || !validName(name)) return badRequest('Categoría inválida');
+        const parsedColor = parseCategoryColor(color);
+        if (parsedColor.error) return badRequest(parsedColor.error);
 
         const category = await prisma.$transaction(tx => createLogged(tx, webContext(userId, 'categorias:crear'), ENTITY[type], {
             user_id: userId,
             name: name.trim(),
+            color: parsedColor.value,
             created_at: new Date(),
         }));
 
@@ -65,37 +69,51 @@ export async function POST(request) {
     }
 }
 
-// PUT - Actualizar categoría (renombrar)
+// PUT - Editar una categoría: { type, oldName, newName?, color? }.
+// newName la renombra (también en sus movimientos y presupuestos); color fija su color en los gráficos
+// (null o '' vuelve al automático). Si cambian las dos cosas, quedan en un mismo lote para deshacerlas juntas.
 export async function PUT(request) {
     try {
         const auth = await requirePersonalUser();
         if (auth.response) return auth.response;
         const { userId } = auth;
-        const { oldName, newName, type } = await request.json().catch(() => ({}));
+        const body = await request.json().catch(() => ({}));
+        const { oldName, newName, type } = body || {};
 
-        if (!validType(type) || !validName(oldName) || !validName(newName)) return badRequest('Categoría inválida');
+        if (!validType(type) || !validName(oldName)) return badRequest('Categoría inválida');
+        if (newName !== undefined && !validName(newName)) return badRequest('El nombre tiene que tener entre 1 y 100 caracteres');
+        const changesColor = Object.prototype.hasOwnProperty.call(body, 'color');
+        const parsedColor = changesColor ? parseCategoryColor(body.color) : { value: undefined };
+        if (parsedColor.error) return badRequest(parsedColor.error);
+
         const previous = oldName.trim();
-        const next = newName.trim();
+        const next = newName === undefined ? previous : newName.trim();
         const model = type === 'income' ? prisma.incomeCategory : prisma.expenseCategory;
         const existing = await model.findFirst({ where: { user_id: userId, name: previous } });
         if (!existing) return NextResponse.json({ error: 'Categoría no encontrada' }, { status: 404 });
-        if (previous === next) return NextResponse.json({ message: 'Categoría actualizada' });
 
-        // Igual que el MCP: queda como RENAME y deshacerlo vuelve a renombrar movimientos y presupuestos.
-        const change = webContext(userId, 'categorias:renombrar');
-        await prisma.$transaction(async (tx) => {
-            if (type === 'income') {
-                await tx.incomeCategory.update({ where: { id: existing.id }, data: { name: next } });
-                await tx.income.updateMany({ where: { user_id: userId, category: previous }, data: { category: next } });
-            } else {
-                await tx.expenseCategory.update({ where: { id: existing.id }, data: { name: next } });
-                await tx.expense.updateMany({ where: { user_id: userId, category: previous }, data: { category: next } });
-                await tx.budget.updateMany({ where: { user_id: userId, category: previous }, data: { category: next } });
+        const renames = previous !== next;
+        const recolors = changesColor && (existing.color ?? null) !== parsedColor.value;
+        if (!renames && !recolors) return NextResponse.json({ message: 'Categoría actualizada', categoria: existing });
+
+        const batchId = renames && recolors ? newBatchId() : null;
+        const updated = await prisma.$transaction(async (tx) => {
+            // Primero el color y después el nombre: al deshacer el lote se revierte en orden inverso.
+            if (recolors) {
+                const context = { ...webContext(userId, 'categorias:color'), batchId };
+                await updateLogged(tx, context, ENTITY[type], { id: existing.id, user_id: userId }, { color: parsedColor.value });
             }
-            await logChange(tx, change, { entity: ENTITY[type], entityId: existing.id, action: 'RENAME', before: { name: previous }, after: { name: next } });
+            if (renames) {
+                // Igual que el MCP: queda como RENAME y deshacerlo vuelve a renombrar movimientos y presupuestos.
+                const change = { ...webContext(userId, 'categorias:renombrar'), batchId };
+                // La misma función que el MCP y el deshacer: movimientos, presupuestos y reglas de clasificación.
+                await renameCategory(tx, userId, type, previous, next);
+                await logChange(tx, change, { entity: ENTITY[type], entityId: existing.id, action: 'RENAME', before: { name: previous }, after: { name: next } });
+            }
+            return (type === 'income' ? tx.incomeCategory : tx.expenseCategory).findUnique({ where: { id: existing.id } });
         });
 
-        return NextResponse.json({ message: 'Categoría actualizada' });
+        return NextResponse.json({ message: 'Categoría actualizada', categoria: updated });
     } catch (error) {
         console.error('Error actualizando categoría:', error);
         if (error.code === 'P2002') return badRequest('Esta categoría ya existe');

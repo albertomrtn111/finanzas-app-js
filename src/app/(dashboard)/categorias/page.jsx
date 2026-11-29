@@ -3,7 +3,10 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { formatPct } from '@/lib/moneyFormat';
 import { jsonRequest, requestJson } from '@/lib/utils';
-import { EmptyState, Field, LoadState, Money, useFeedback } from '@/components/ui';
+import { ColorDot, EmptyState, Field, LoadState, Modal, Money, useFeedback } from '@/components/ui';
+import CategoryColorPicker from '@/components/categories/CategoryColorPicker';
+import { colorLabel } from '@/lib/categoryColors';
+import styles from '@/components/categories/categories.module.css';
 
 const TABS = {
     expense: { label: 'Categorías de gasto', singular: 'gasto' },
@@ -40,7 +43,11 @@ export default function CategoriasPage() {
     const [tab, setTab] = useState('expense');
     const [data, setData] = useState({ expense: [], income: [], expenses: [], incomes: [] });
     const [newName, setNewName] = useState('');
+    const [newColor, setNewColor] = useState(null);
     const [nameError, setNameError] = useState('');
+    // Categoría en edición: { original, name, color, error }.
+    const [editing, setEditing] = useState(null);
+    const [savingEdit, setSavingEdit] = useState(false);
     const [status, setStatus] = useState({ loading: true, error: '' });
     const [saving, setSaving] = useState(false);
 
@@ -82,14 +89,40 @@ export default function CategoriasPage() {
 
         setSaving(true);
         try {
-            await requestJson('/api/categories', jsonRequest('POST', { name, type: tab }));
+            await requestJson('/api/categories', jsonRequest('POST', { name, type: tab, color: newColor }));
             toast({ text: `Categoría «${name}» añadida` });
             setNewName('');
+            setNewColor(null);
             await loadData({ silent: true });
         } catch (error) {
             toast({ type: 'error', text: error.message });
         } finally {
             setSaving(false);
+        }
+    };
+
+    const openEdit = (cat) => setEditing({ original: cat, name: cat.name, color: cat.color ?? null, error: '' });
+
+    const handleEdit = async (e) => {
+        e.preventDefault();
+        if (!editing) return;
+        const name = editing.name.trim();
+        if (!name) {
+            setEditing(current => ({ ...current, error: 'Escribe el nombre de la categoría' }));
+            return;
+        }
+        setSavingEdit(true);
+        try {
+            const { original } = editing;
+            await requestJson('/api/categories', jsonRequest('PUT', { type: tab, oldName: original.name, newName: name, color: editing.color }));
+            const renamed = name !== original.name;
+            toast({ text: renamed ? `Categoría «${original.name}» ahora se llama «${name}»` : `Categoría «${name}» guardada` });
+            setEditing(null);
+            await loadData({ silent: true });
+        } catch (error) {
+            setEditing(current => (current ? { ...current, error: error.message } : current));
+        } finally {
+            setSavingEdit(false);
         }
     };
 
@@ -157,14 +190,23 @@ export default function CategoriasPage() {
                                     return (
                                         <li key={cat.id} className="record-item">
                                             <div className="record-item-head">
-                                                <span className="font-semibold">{cat.name}</span>
-                                                {inUse ? (
-                                                    <span className="text-muted text-sm">En uso</span>
-                                                ) : (
-                                                    <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => handleDelete(cat.name)} aria-label={`Eliminar la categoría ${cat.name}`}>
-                                                        Eliminar
+                                                <span className={`font-semibold ${styles.itemName}`}>
+                                                    <ColorDot color={cat.color} size={12} />
+                                                    <span>{cat.name}</span>
+                                                    <span className={styles.srOnly}>, color {colorLabel(cat.color)}</span>
+                                                </span>
+                                                <span className={styles.itemActions}>
+                                                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEdit(cat)} aria-label={`Editar la categoría ${cat.name}`}>
+                                                        Editar
                                                     </button>
-                                                )}
+                                                    {inUse ? (
+                                                        <span className="text-muted text-sm">En uso</span>
+                                                    ) : (
+                                                        <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => handleDelete(cat.name)} aria-label={`Eliminar la categoría ${cat.name}`}>
+                                                            Eliminar
+                                                        </button>
+                                                    )}
+                                                </span>
                                             </div>
                                             {stats ? (
                                                 <dl className="stat-grid">
@@ -203,6 +245,7 @@ export default function CategoriasPage() {
                                     required
                                 />
                             </Field>
+                            <CategoryColorPicker value={newColor} onChange={setNewColor} />
                             <div className="form-actions">
                                 <button type="submit" className="btn btn-primary" disabled={saving}>
                                     {saving ? 'Añadiendo…' : 'Añadir categoría'}
@@ -212,11 +255,45 @@ export default function CategoriasPage() {
 
                         <p className="alert alert-info mt-lg">
                             Las categorías con movimientos (o, en gastos, con presupuesto) no se pueden eliminar.
-                            Antes tendrás que eliminar o cambiar de categoría esos movimientos.
+                            Antes tendrás que eliminar o cambiar de categoría esos movimientos. Al cambiar el nombre de
+                            una categoría se cambia también en sus movimientos, presupuestos y reglas de clasificación.
                         </p>
                     </div>
                 </section>
             </div>
+
+            <Modal
+                open={Boolean(editing)}
+                onClose={() => setEditing(null)}
+                title={editing ? `Editar «${editing.original.name}»` : ''}
+                footer={<>
+                    <button type="button" className="btn btn-secondary" onClick={() => setEditing(null)}>Cancelar</button>
+                    <button type="submit" form="categoria-editar" className="btn btn-primary" disabled={savingEdit}>{savingEdit ? 'Guardando…' : 'Guardar'}</button>
+                </>}
+            >
+                {editing && (
+                    <form id="categoria-editar" onSubmit={handleEdit} noValidate>
+                        <Field label="Nombre" htmlFor="categoria-editar-nombre" error={editing.error}>
+                            <input
+                                id="categoria-editar-nombre"
+                                data-autofocus
+                                type="text"
+                                className="form-input"
+                                maxLength={100}
+                                value={editing.name}
+                                onChange={(e) => setEditing(current => ({ ...current, name: e.target.value, error: '' }))}
+                                aria-invalid={Boolean(editing.error)}
+                                aria-describedby={editing.error ? 'categoria-editar-nombre-error' : undefined}
+                                required
+                            />
+                        </Field>
+                        <CategoryColorPicker value={editing.color} onChange={(color) => setEditing(current => ({ ...current, color }))} />
+                        {editing.name.trim() && editing.name.trim() !== editing.original.name && (
+                            <p className="text-muted text-sm">Se cambiará también en sus movimientos, presupuestos y reglas de clasificación.</p>
+                        )}
+                    </form>
+                )}
+            </Modal>
         </div>
     );
 }
