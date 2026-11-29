@@ -54,6 +54,7 @@ Sin Docker vale cualquier Postgres local de usar y tirar; por ejemplo, PGlite co
 - Cada registro de inversión guarda lo aportado en ese momento (negativo si se retira), no un acumulado, y el valor total del producto en esa fecha. Capital aportado = suma de aportaciones; plusvalía = último valor − capital aportado. Es el mismo cálculo que `ver_patrimonio` del MCP (`src/lib/wealth.js`, en céntimos).
 - La importación admite CSV separados por coma o punto y coma, campos entrecomillados, fechas `AAAA-MM-DD` o `DD/MM/AAAA` e importes con punto o coma decimal. Valida las filas antes de enviarlas y conserva las filas fallidas para revisarlas. Límite por archivo: 5 MB.
 - La exportación ofrece JSON o ZIP con CSV. Puede abarcar todos los datos o los movimientos de un mes elegido. Presupuestos, productos y categorías se exportan completos también en la opción mensual, porque no son registros fechados.
+- **Categorías:** en Categorías se edita el nombre y el color de cada categoría. El color se elige de una paleta con nombre o libremente, y «Automático» usa la paleta de los gráficos. Renombrar cambia también los movimientos, presupuestos y reglas de clasificación de esa categoría. Los gráficos de Resumen y la lista del presupuesto usan siempre el color elegido. Desde la IA, `gestionar_categoria` acepta `color` al crear y la acción `editar`.
 - Las rutas de API requieren una sesión de usuario salvo el registro y las rutas de autenticación. Los datos financieros se filtran por usuario.
 
 ## Acceso

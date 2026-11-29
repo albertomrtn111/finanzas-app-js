@@ -8,6 +8,7 @@ import prisma from './db.js';
 import { madridToday, monthRange, yearRange } from './personalSummary.js';
 import { loadPersonalSummary, recordYears } from './personalSummaryData.js';
 import { buildResumenView } from './resumenView.js';
+import { colorMap } from './categoryColors.js';
 import { buildInversionesView, buildPatrimonioView } from './wealth.js';
 
 // Usuario de la sesión. El layout de (dashboard) también redirige, pero la página se renderiza en
@@ -28,11 +29,12 @@ const SNAPSHOT_FIELDS = { id: true, date: true, account: true, current_value: tr
 export async function loadResumen(userId, period, today = madridToday()) {
     const { from, to } = period.view === 'year' ? yearRange(period.year) : monthRange(period.year, period.month + 1);
     const series = yearRange(period.year);
-    const [summary, years] = await Promise.all([
+    const [summary, years, categories] = await Promise.all([
         loadPersonalSummary(userId, { from, to, today, seriesFrom: series.from, seriesTo: series.to }),
         recordYears(userId),
+        prisma.expenseCategory.findMany({ where: { user_id: userId, color: { not: null } }, select: { name: true, color: true } }),
     ]);
-    return buildResumenView({ summary, years, period, today });
+    return buildResumenView({ summary, years, period, today, categoryColors: colorMap(categories) });
 }
 
 export async function loadPatrimonio(userId, { months, today = madridToday() }) {

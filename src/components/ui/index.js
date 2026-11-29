@@ -5,3 +5,4 @@ export { default as Money } from './Money';
 export { default as Modal } from './Modal';
 export { FeedbackProvider, useFeedback } from './Feedback';
 export { LoadState, EmptyState, VisuallyHidden } from './States';
+export { default as ColorDot } from './ColorDot';

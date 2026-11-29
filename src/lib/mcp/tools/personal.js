@@ -3,7 +3,8 @@ import prisma from '../../db.js';
 import { parseFinancialRecord } from '../../apiValidation.js';
 import { netWorth, toMcpSummary } from '../analysis.js';
 import { loadPersonalSummary } from '../../personalSummaryData.js';
-import { logChange, renameCategory } from '../changeLog.js';
+import { logChange, newBatchId, renameCategory } from '../changeLog.js';
+import { parseCategoryColor } from '../../categoryColors.js';
 import { updatePersonalAndLearn } from '../../classificationRuleStore.js';
 import { dateKey } from '../serialize.js';
 import {
@@ -141,8 +142,8 @@ export function registerPersonalTools(server, ctx) {
         const expCount = count(expUse, 'category');
         const incCount = count(incUse, 'category');
         return {
-            categorias_gasto: expenseCats.map(cat => ({ nombre: cat.name, usos: expCount.get(cat.name) || 0 })),
-            categorias_ingreso: incomeCats.map(cat => ({ nombre: cat.name, usos: incCount.get(cat.name) || 0 })),
+            categorias_gasto: expenseCats.map(cat => ({ nombre: cat.name, usos: expCount.get(cat.name) || 0, color: cat.color ?? null })),
+            categorias_ingreso: incomeCats.map(cat => ({ nombre: cat.name, usos: incCount.get(cat.name) || 0, color: cat.color ?? null })),
             subcategorias: subcats.map(r => ({ categoria: r.category, subcategoria: r.subcategory, usos: r._count })).sort((a, b) => b.usos - a.usos),
             metodos_pago: methods.filter(r => r.payment_method).map(r => ({ metodo: r.payment_method, usos: r._count })),
             tipos_gasto: types.filter(r => r.expense_type).map(r => ({ tipo: r.expense_type, usos: r._count })),
@@ -314,31 +315,52 @@ export function registerPersonalTools(server, ctx) {
     });
 
     defineTool(server, ctx, 'gestionar_categoria', {
-        title: 'Crear, renombrar o borrar una categoría personal',
-        description: 'Renombrar actualiza también los movimientos y presupuestos de esa categoría. Solo se borra una categoría sin uso.',
-        input: { accion: z.enum(['crear', 'renombrar', 'borrar']), tipo: tipoMovimiento, nombre: z.string().min(1).max(100), nuevo_nombre: z.string().min(1).max(100).optional() },
+        title: 'Crear, editar, renombrar o borrar una categoría personal',
+        description: 'Renombrar (renombrar, o editar con nuevo_nombre) actualiza también los movimientos, presupuestos y reglas de clasificación de esa categoría. color fija el color de la categoría en los gráficos («#2a78d6»; null vuelve al automático); se puede dar al crear o al editar. Solo se borra una categoría sin uso.',
+        input: {
+            accion: z.enum(['crear', 'editar', 'renombrar', 'borrar']),
+            tipo: tipoMovimiento,
+            nombre: z.string().min(1).max(100),
+            nuevo_nombre: z.string().min(1).max(100).optional(),
+            color: z.string().max(7).nullable().optional(),
+        },
         annotations: WRITE,
-    }, async ({ accion, tipo, nombre, nuevo_nombre }, c) => {
+    }, async ({ accion, tipo, nombre, nuevo_nombre, color }, c) => {
         requirePersonal(c);
         const model = tipo === 'gasto' ? 'expenseCategory' : 'incomeCategory';
         const entity = tipo === 'gasto' ? 'expense_category' : 'income_category';
         const name = nombre.trim();
+        const parsedColor = parseCategoryColor(color);
+        if (parsedColor.error) throw new ToolError(parsedColor.error);
         return prisma.$transaction(async tx => {
             const existing = await tx[model].findUnique({ where: { user_id_name: { user_id: c.userId, name } } });
             if (accion === 'crear') {
                 if (existing) throw new ToolError(`La categoría «${name}» ya existe`);
-                const created = await tx[model].create({ data: { user_id: c.userId, name, created_at: new Date() } });
+                const created = await tx[model].create({ data: { user_id: c.userId, name, color: parsedColor.value, created_at: new Date() } });
                 const log = await logChange(tx, c, { entity, entityId: created.id, action: 'CREATE', after: created });
                 return { accion: 'creada', cambio: log.id, categoria: created };
             }
             if (!existing) throw new ToolError(`No existe la categoría «${name}»`);
-            if (accion === 'renombrar') {
-                const next = nuevo_nombre?.trim();
-                if (!next) throw new ToolError('Indica nuevo_nombre');
-                if (await tx[model].findUnique({ where: { user_id_name: { user_id: c.userId, name: next } } })) throw new ToolError(`Ya existe la categoría «${next}»`);
-                await renameCategory(tx, c.userId, tipo === 'gasto' ? 'expense' : 'income', name, next);
-                const log = await logChange(tx, c, { entity, entityId: existing.id, action: 'RENAME', before: { name }, after: { name: next } });
-                return { accion: 'renombrada', cambio: log.id, de: name, a: next };
+            if (accion === 'renombrar' || accion === 'editar') {
+                const next = nuevo_nombre?.trim() || name;
+                const renames = next !== name;
+                const recolors = accion === 'editar' && color !== undefined && (existing.color ?? null) !== parsedColor.value;
+                if (accion === 'renombrar' && !renames) throw new ToolError('Indica un nuevo_nombre distinto del actual');
+                if (!renames && !recolors) return { accion: 'sin_cambios', categoria: existing };
+                if (renames && await tx[model].findUnique({ where: { user_id_name: { user_id: c.userId, name: next } } })) throw new ToolError(`Ya existe la categoría «${next}»`);
+                const batchId = renames && recolors ? newBatchId('mcp') : null;
+                const cambios = [];
+                // Primero el color y después el nombre: al deshacer el lote se revierte en orden inverso.
+                if (recolors) {
+                    const updated = await tx[model].update({ where: { id: existing.id }, data: { color: parsedColor.value } });
+                    cambios.push((await logChange(tx, c, { entity, entityId: existing.id, action: 'UPDATE', before: existing, after: updated, batchId })).id);
+                }
+                if (renames) {
+                    await renameCategory(tx, c.userId, tipo === 'gasto' ? 'expense' : 'income', name, next);
+                    cambios.push((await logChange(tx, c, { entity, entityId: existing.id, action: 'RENAME', before: { name }, after: { name: next }, batchId })).id);
+                }
+                const categoria = await tx[model].findUnique({ where: { id: existing.id } });
+                return { accion: renames ? 'renombrada' : 'editada', cambio: cambios.at(-1), cambios, lote: batchId, de: name, a: next, categoria };
             }
             const uses = tipo === 'gasto'
                 ? await tx.expense.count({ where: { user_id: c.userId, category: name } }) + await tx.budget.count({ where: { user_id: c.userId, category: name } })

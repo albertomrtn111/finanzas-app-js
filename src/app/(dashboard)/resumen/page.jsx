@@ -4,6 +4,7 @@ import ChartLegend from '@/components/charts/ChartLegend';
 import { LazyDonutChart, LazySavingsChart } from '@/components/charts/lazy';
 import chartStyles from '@/components/charts/charts.module.css';
 import { VisuallyHidden } from '@/components/ui/States';
+import ColorDot from '@/components/ui/ColorDot';
 import { loadResumen, requireUserId, todayInSpain } from '@/lib/pageData';
 import { parseResumenPeriod } from '@/lib/resumenView';
 import { formatEuro, formatPct, formatSignedEuro, formatSignedPct } from '@/lib/moneyFormat';
@@ -166,7 +167,10 @@ export default async function ResumenPage({ searchParams }) {
                             {budget.categories.map(cat => (
                                 <div key={cat.category}>
                                     <div className="flex-between text-sm">
-                                        <span>{cat.category}</span>
+                                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                                            {cat.color && <ColorDot color={cat.color} />}
+                                            {cat.category}
+                                        </span>
                                         <span className={cat.over ? 'text-danger' : 'text-muted'}>
                                             {formatEuro(cat.spent)} de {formatEuro(cat.budget)} ({formatPct(cat.ratio ?? 0)})
                                         </span>
