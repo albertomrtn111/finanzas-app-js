@@ -12,7 +12,10 @@ export async function proxy(request) {
         '/_next',
         '/favicon.ico',
         '/manifest.webmanifest',
-        '/onboarding'
+        '/onboarding',
+        // Inicio de sesión de Claude con OAuth: la pantalla de permiso manda a /login con vuelta a ella.
+        '/oauth',
+        '/.well-known'
     ];
 
     // Check if path is public or is a static file (image, etc)

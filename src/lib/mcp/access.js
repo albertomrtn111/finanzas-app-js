@@ -5,7 +5,7 @@ import { displayPrefix, generateToken, hashToken } from './tokens.js';
 
 export const MAX_ACTIVE_TOKENS = 10;
 
-const PUBLIC_FIELDS = { id: true, name: true, token_prefix: true, created_at: true, last_used_at: true, revoked_at: true };
+const PUBLIC_FIELDS = { id: true, name: true, token_prefix: true, created_at: true, last_used_at: true, revoked_at: true, client_id: true, refresh_expires_at: true };
 
 export function mcpUrl(request) {
     const base = process.env.NEXTAUTH_URL || new URL(request.url).origin;
@@ -26,7 +26,8 @@ export function cleanTokenName(value) {
 export async function createToken(userId, name) {
     const clean = cleanTokenName(name);
     if (!clean) return { error: 'Pon un nombre de 1 a 80 caracteres (p. ej., «Claude Code portátil»)', status: 400 };
-    const active = await prisma.mcpToken.count({ where: { user_id: userId, revoked_at: null } });
+    // El máximo cuenta solo los accesos manuales; las conexiones de OAuth se sustituyen solas al reconectar.
+    const active = await prisma.mcpToken.count({ where: { user_id: userId, revoked_at: null, client_id: null } });
     if (active >= MAX_ACTIVE_TOKENS) return { error: `Ya tienes ${MAX_ACTIVE_TOKENS} accesos activos. Revoca alguno antes de crear otro`, status: 409 };
     const token = generateToken();
     const access = await prisma.mcpToken.create({

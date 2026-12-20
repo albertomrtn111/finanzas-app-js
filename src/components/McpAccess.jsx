@@ -29,6 +29,13 @@ function CopyBlock({ label, what, text }) {
     );
 }
 
+// Una conexión de Claude caduca si pasa 90 días sin usarse: hay que volver a conectar.
+function AccessStatus({ access }) {
+    if (access.revoked_at) return <span className="badge badge-danger">Revocado</span>;
+    if (access.refresh_expires_at && new Date(access.refresh_expires_at) <= new Date()) return <span className="badge badge-warning">Caducado</span>;
+    return <span className="badge badge-success">Activo</span>;
+}
+
 export default function McpAccess() {
     const { toast, confirm } = useFeedback();
     const [url, setUrl] = useState('');
@@ -94,7 +101,8 @@ export default function McpAccess() {
     const token = created?.token || '<tu-token>';
     const claudeCommand = `claude mcp add --transport http --scope user nextfinance ${url} --header "Authorization: Bearer ${token}"`;
     const jsonConfig = JSON.stringify({ mcpServers: { nextfinance: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);
-    const active = accesses.filter(a => !a.revoked_at);
+    // El máximo de 10 cuenta solo los accesos manuales; las conexiones de Claude (OAuth) no.
+    const active = accesses.filter(a => !a.revoked_at && !a.client_id);
 
     return (
         <section className="card business-spaced" aria-labelledby="mcp-titulo">
@@ -127,7 +135,13 @@ export default function McpAccess() {
                     <div className="mcp-steps">
                         <h3>Cómo conectarlo</h3>
                         <ol>
-                            <li>Crea un acceso arriba y copia su token.</li>
+                            <li>
+                                <strong>Claude en la web, el escritorio o el móvil</strong>: no hace falta token. En claude.ai ve a
+                                Ajustes → Conectores → Añadir conector personalizado, ponle de nombre NextFinance, pega la dirección
+                                del servidor MCP de arriba y pulsa Conectar. Se abrirá NextFinance: inicia sesión y pulsa Permitir.
+                                Una vez añadido en la web, también aparece en la app del móvil.
+                            </li>
+                            <li>Para los demás, crea un acceso arriba y copia su token.</li>
                             <li>
                                 <strong>Claude Code</strong>: ejecuta en tu terminal{created ? ' (ya lleva tu token)' : ', cambiando <tu-token> por el tuyo'}:
                                 <CopyBlock what="el comando de Claude Code" text={claudeCommand} />
@@ -138,7 +152,6 @@ export default function McpAccess() {
                             </li>
                             <li>Pide a la IA «usa nextfinance y dime cómo voy este mes». Para importar, pásale una captura o un extracto y usa el prompt <code>importar_extracto</code>.</li>
                         </ol>
-                        <p className="text-muted">Claude en la web y en el móvil necesita otro tipo de inicio de sesión (OAuth); llegará más adelante.</p>
                     </div>
 
                     <div>
@@ -162,10 +175,10 @@ export default function McpAccess() {
                                         {accesses.map(access => (
                                             <tr key={access.id}>
                                                 <th scope="row" data-label="Nombre">{access.name}</th>
-                                                <td data-label="Token"><code>{access.token_prefix}…</code></td>
+                                                <td data-label="Token">{access.client_id ? 'Inicio de sesión' : <code>{access.token_prefix}…</code>}</td>
                                                 <td data-label="Creado">{formatDate(access.created_at)}</td>
                                                 <td data-label="Último uso">{formatDate(access.last_used_at)}</td>
-                                                <td data-label="Estado">{access.revoked_at ? <span className="badge badge-danger">Revocado</span> : <span className="badge badge-success">Activo</span>}</td>
+                                                <td data-label="Estado"><AccessStatus access={access} /></td>
                                                 <td data-label="Acciones" className="table-actions">
                                                     {!access.revoked_at && <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => handleRevoke(access)} aria-label={`Revocar el acceso ${access.name}`}>Revocar</button>}
                                                 </td>

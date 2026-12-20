@@ -5,6 +5,7 @@ import { getProviders, signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
+import { callbackUrlFromLocation } from '@/lib/callbackUrl';
 
 export default function LoginPage() {
     const [email, setEmail] = useState('');
@@ -38,7 +39,7 @@ export default function LoginPage() {
             if (result?.error) {
                 setError(result.error);
             } else {
-                router.push('/');
+                router.push(callbackUrlFromLocation());
                 router.refresh();
             }
         } catch (err) {
@@ -50,7 +51,7 @@ export default function LoginPage() {
 
     const handleGoogleSignIn = () => {
         setGoogleLoading(true);
-        signIn('google', { callbackUrl: '/' });
+        signIn('google', { callbackUrl: callbackUrlFromLocation() });
     };
 
     return (

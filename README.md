@@ -157,7 +157,8 @@ Los registros se consultan con `journalctl -t finanzas-backup`.
   - **Textos del banco como datos:** los conceptos, las notas y el ejemplo de cada regla se tratan como datos y nunca entran en las instrucciones del servidor; las instrucciones, el prompt `importar_extracto` y las respuestas avisan a la IA de que ignore cualquier orden que contengan. Lo que se guarda en una regla está acotado (clave de 120 caracteres, ejemplo de 240 en una sola línea y sin caracteres de control).
 - **Registro de cambios:** cada escritura queda en `change_log` con el estado anterior y posterior. `deshacer_cambio` revierte por id o por lote, y se detiene si el registro cambió después, salvo que se indique `forzar`. Los adjuntos de una operación borrada no se recuperan.
 - **Acceso:** cada petición lleva `Authorization: Bearer <token>`. En `mcp_tokens` solo se guarda el hash del token. Publícalo siempre detrás de HTTPS.
-- **Desde la app:** en Mi Perfil › «Conectar tu IA (MCP)» cada usuario ve la dirección del MCP, crea sus accesos (el token se muestra una sola vez), copia el comando para Claude Code o la configuración JSON y revoca los que ya no use. Máximo 10 accesos activos por usuario.
+- **Claude en la web, el escritorio y el móvil (OAuth):** en claude.ai, Ajustes › Conectores › Añadir conector personalizado con la dirección `https://<tu-dominio>/api/mcp`. Claude se registra solo (`/api/oauth/register`), abre `/oauth/authorize` (inicio de sesión y pantalla de permiso) y canjea el código con PKCE en `/api/oauth/token`. Los metadatos están en `/.well-known/oauth-protected-resource` y `/.well-known/oauth-authorization-server`, y el 401 de `/api/mcp` los indica. Cada conexión es un acceso de `mcp_tokens` con `client_id`: el token caduca en una hora y se renueva con un refresh token que cambia en cada uso y caduca a los 90 días sin usarse. Se ve y se revoca en Mi Perfil, y no cuenta para el máximo de 10. Solo se admiten direcciones de vuelta de `claude.ai`, `claude.com` y `localhost`; para añadir otras, `MCP_OAUTH_REDIRECT_HOSTS` (hosts separados por comas).
+- **Desde la app:** en Mi Perfil › «Conectar tu IA (MCP)» cada usuario ve la dirección del MCP, crea sus accesos (el token se muestra una sola vez), copia el comando para Claude Code o la configuración JSON y revoca los que ya no use. Máximo 10 accesos manuales activos por usuario.
 - **Aislamiento:** cada acceso solo lee y escribe los datos de su usuario (lo personal y sus empresas). `test/mcp.isolation.integration.test.mjs` lo comprueba con dos usuarios.
 
 ### Puesta en marcha en el servidor
@@ -166,7 +167,7 @@ Los registros se consultan con `journalctl -t finanzas-backup`.
 2. Crea un acceso: `node scripts/mcp-token.mjs crear <email> "Claude"`. El token se muestra una sola vez. Para ver o revocar accesos: `listar <email>` y `revocar <id>`.
 3. Conecta Claude Code: `claude mcp add --transport http nextfinance https://<tu-dominio>/api/mcp --header "Authorization: Bearer <token>"`.
 
-Claude en la web, el escritorio y el móvil necesita que el conector inicie sesión con OAuth; queda para la tarea NF-6.
+Claude en la web, el escritorio y el móvil no necesita token: se conecta con OAuth (ver «Acceso» arriba). `test/mcpOauth.integration.test.mjs` recorre el inicio de sesión entero.
 
 ### Prueba de extremo a extremo
 

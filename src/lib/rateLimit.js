@@ -53,6 +53,9 @@ export const LIMITS = {
     loginIp: { limit: 50, windowMs: 15 * 60 * 1000 },
     register: { limit: 5, windowMs: 60 * 60 * 1000 },
     passwordChange: { limit: 5, windowMs: 15 * 60 * 1000 },
+    // OAuth del MCP: registros de aplicaciones y peticiones al endpoint de token, por IP.
+    oauthRegister: { limit: 20, windowMs: 60 * 60 * 1000 },
+    oauthToken: { limit: 60, windowMs: 60 * 1000 },
 };
 
 export function minutesText(ms) {
