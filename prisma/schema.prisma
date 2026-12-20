@@ -40,6 +40,7 @@ model User {
   investmentAssetTypes InvestmentAssetType[]
   businesses          Business[]
   mcpTokens           McpToken[]
+  oauthCodes          OAuthCode[]
   changeLogs          ChangeLog[]
   importBatches       ImportBatch[]
   classificationRules ClassificationRule[]
@@ -386,21 +387,60 @@ model BusinessBudget {
   @@map("business_budgets")
 }
 
-// Accesos personales para el servidor MCP. Solo se guarda el hash del token.
+// Accesos al servidor MCP; solo se guarda el hash de cada token. Los manuales (client_id nulo) se
+// crean en Mi Perfil y no caducan. Los de OAuth (Claude en la web y el móvil) los crea el inicio de
+// sesión: el token caduca en una hora y se renueva con refresh_hash, que cambia en cada renovación.
 model McpToken {
-  id           Int       @id @default(autoincrement())
-  user_id      Int
-  name         String    @db.VarChar(80)
-  token_hash   String    @unique @db.VarChar(64)
-  token_prefix String    @db.VarChar(16)
-  created_at   DateTime  @default(now())
-  last_used_at DateTime?
-  revoked_at   DateTime?
+  id                 Int       @id @default(autoincrement())
+  user_id            Int
+  name               String    @db.VarChar(80)
+  token_hash         String    @unique @db.VarChar(64)
+  token_prefix       String    @db.VarChar(16)
+  created_at         DateTime  @default(now())
+  last_used_at       DateTime?
+  revoked_at         DateTime?
+  client_id          String?   @db.VarChar(64)
+  expires_at         DateTime?
+  refresh_hash       String?   @unique @db.VarChar(64)
+  refresh_expires_at DateTime?
 
   user User @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
   @@index([user_id])
   @@map("mcp_tokens")
+}
+
+// Aplicaciones que se registran solas para iniciar sesión con OAuth (registro dinámico, RFC 7591).
+model OAuthClient {
+  id            Int      @id @default(autoincrement())
+  client_id     String   @unique @db.VarChar(64)
+  secret_hash   String?  @db.VarChar(64)
+  name          String   @db.VarChar(100)
+  redirect_uris Json
+  created_at    DateTime @default(now())
+
+  codes OAuthCode[]
+
+  @@map("oauth_clients")
+}
+
+// Códigos de autorización: de un solo uso y válidos diez minutos.
+model OAuthCode {
+  id             Int      @id @default(autoincrement())
+  code_hash      String   @unique @db.VarChar(64)
+  client_id      String   @db.VarChar(64)
+  user_id        Int
+  redirect_uri   String   @db.VarChar(500)
+  code_challenge String   @db.VarChar(128)
+  expires_at     DateTime
+  created_at     DateTime @default(now())
+
+  client OAuthClient @relation(fields: [client_id], references: [client_id], onDelete: Cascade)
+  user   User        @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([expires_at])
+  @@index([user_id])
+  @@map("oauth_codes")
 }
 
 // Registro de cambios hechos desde el MCP (source MCP) y desde la web (source WEB), con el estado
