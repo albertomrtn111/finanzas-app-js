@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Copia de seguridad diaria de la base de datos de NextFinance.
 #
-# Hace un pg_dump del contenedor de Postgres, comprueba que se puede leer, guarda
+# Hace un pg_dump de la base de DATABASE_URL (Supabase), comprueba que se puede leer, guarda
 # cuántas filas tenía cada tabla y rota las copias: 7 diarias, 4 semanales (domingo)
 # y 12 mensuales (día 1). Si hay un destino externo configurado, sube además una
 # copia cifrada con gpg mediante rclone.
@@ -19,9 +19,8 @@ CONFIG_FILE="${BACKUP_CONFIG:-/srv/finanzas-app-js-backups/backup.env}"
 # shellcheck source=/dev/null
 [[ -f "$CONFIG_FILE" ]] && source "$CONFIG_FILE"
 
-PG_CONTAINER="${PG_CONTAINER:-finanzas_postgres}"
-PG_USER="${PG_USER:-appuser}"
-PG_DB="${PG_DB:-finanzas}"
+# shellcheck source=scripts/backup/db.sh
+source "$(dirname "${BASH_SOURCE[0]}")/db.sh"
 BACKUP_DIR="${BACKUP_DIR:-/srv/finanzas-app-js-backups/automaticas}"
 KEEP_DAILY="${KEEP_DAILY:-7}"
 KEEP_WEEKLY="${KEEP_WEEKLY:-4}"
@@ -50,16 +49,18 @@ name="finanzas-$stamp"
 tmp="$BACKUP_DIR/.tmp/$name"
 rm -f "$tmp".*
 
-log "Volcando $PG_DB desde $PG_CONTAINER"
-docker exec "$PG_CONTAINER" pg_dump -U "$PG_USER" -d "$PG_DB" -Fc > "$tmp.dump"
+db_connection || fail "$DB_ERROR"
+log "Volcando $PGDATABASE desde $PGHOST"
+# Solo el esquema de la app: Supabase tiene otros propios que no hay que copiar.
+pg_client pg_dump --schema=public --no-owner --no-acl -Fc > "$tmp.dump"
 [[ -s "$tmp.dump" ]] || fail "el volcado está vacío"
 
 # La copia tiene que poder leerse y tener todas las tablas con datos.
-tables="$(docker exec -i "$PG_CONTAINER" pg_restore -l < "$tmp.dump" | grep -c ' TABLE DATA ' || true)"
+tables="$(pg_client pg_restore -l < "$tmp.dump" | grep -c ' TABLE DATA ' || true)"
 (( tables >= MIN_TABLES )) || fail "la copia solo tiene $tables tablas con datos (mínimo $MIN_TABLES)"
 
 # Filas por tabla, para comparar al restaurar.
-docker exec "$PG_CONTAINER" psql -U "$PG_USER" -d "$PG_DB" -At -F $'\t' -c "
+pg_client psql -At -F $'\t' -c "
     SELECT table_name,
            (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM public.%I', table_name), false, true, '')))[1]::text::bigint
     FROM information_schema.tables

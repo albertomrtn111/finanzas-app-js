@@ -16,7 +16,7 @@ CONFIG_FILE="${BACKUP_CONFIG:-/srv/finanzas-app-js-backups/backup.env}"
 [[ -f "$CONFIG_FILE" ]] && source "$CONFIG_FILE"
 
 BACKUP_DIR="${BACKUP_DIR:-/srv/finanzas-app-js-backups/automaticas}"
-PG_IMAGE="${PG_IMAGE:-postgres:15}"
+PG_IMAGE="${PG_IMAGE:-postgres:17-alpine}"
 container="finanzas_restore_test_$$"
 
 log() { echo "[$(date '+%F %T')] $*"; }
@@ -53,7 +53,11 @@ for _ in $(seq 1 60); do
 done
 docker exec "$container" pg_isready -h 127.0.0.1 -U postgres -q || fail "el Postgres temporal no arranca"
 docker exec "$container" createdb -U postgres restaurada
-docker exec -i "$container" pg_restore -U postgres -d restaurada --no-owner --no-acl --exit-on-error < "$dump" \
+# El esquema public ya existe en una base nueva, así que se salta su creación (lista de pg_restore).
+docker exec -i "$container" sh -ec '
+    cat > /tmp/copia.dump
+    pg_restore -l /tmp/copia.dump | grep -vE " SCHEMA - public | (COMMENT|ACL) - SCHEMA public " > /tmp/lista.txt
+    pg_restore -L /tmp/lista.txt -U postgres -d restaurada --no-owner --no-acl --exit-on-error /tmp/copia.dump' < "$dump" \
     || fail "pg_restore no ha podido recuperar $name: la copia está dañada o incompleta"
 
 # 3. Comparar las filas de cada tabla con las que había al hacer la copia.
