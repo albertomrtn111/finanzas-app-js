@@ -5,7 +5,7 @@
 #   docker compose -f docker-compose.test.yml down
 services:
   postgres-test:
-    image: postgres:15
+    image: postgres:17-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres

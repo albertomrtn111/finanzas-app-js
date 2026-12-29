@@ -101,12 +101,21 @@ scripts/deploy.sh            # despliega origin/main
 - `scripts/check-migrations.mjs`, que comprueba que las migraciones coinciden con `schema.prisma`;
 - `npm run test:integration` sobre un Postgres limpio.
 
+## Base de datos
+
+Producción usa Supabase (PostgreSQL 17, Irlanda) solo como base de datos; el inicio de sesión y los permisos siguen en la app.
+
+- **Conexión:** por el pooler en modo sesión (puerto 5432), porque la conexión directa solo va por IPv6 y los contenedores no la tienen. El plan admite unas 15 conexiones a la vez: `connection_limit=8` deja sitio a las migraciones y las copias.
+- **Certificado:** `sslmode=verify-full` con `certs/supabase-ca-2021.crt`. `prisma/cliUrl.mjs` traduce esas opciones para que las migraciones lo comprueben también.
+- **Usuario:** `nextfinance_app`, dueño de las tablas y sin acceso al resto de esquemas de Supabase.
+- **RLS:** todas las tablas lo tienen activado y sin políticas, para que la API pública de Supabase no muestre nada. A la app no le afecta porque es la dueña. **Cada tabla nueva tiene que activarlo en su migración:** `ALTER TABLE "tabla" ENABLE ROW LEVEL SECURITY;`.
+
 ## Copias de seguridad
 
 La base de datos de producción se copia cada día con `scripts/backup/backup-db.sh`.
 
 - **Qué hace:**
-  - Lanza un `pg_dump` del contenedor `finanzas_postgres`.
+  - Lanza un `pg_dump` de la base de `DATABASE_URL` (Supabase) con las herramientas de `postgres:17-alpine`. El plan gratuito de Supabase no incluye copias: estas son las únicas.
   - Comprueba que la copia se puede leer y que tiene todas las tablas.
   - Guarda cuántas filas tenía cada tabla (`.filas`) y su suma de comprobación (`.sha256`).
   - Rota las copias: conserva 7 diarias, 4 semanales (de los domingos) y 12 mensuales (de los días 1).
@@ -129,7 +138,11 @@ Los registros se consultan con `journalctl -t finanzas-backup`.
 2. Haz una copia del estado actual, aunque esté dañado.
 3. Recupera la copia elegida:
    ```bash
-   docker exec -i finanzas_postgres pg_restore -U appuser -d finanzas --clean --if-exists --no-owner < copia.dump
+   cd /srv/finanzas-app-js && source scripts/backup/db.sh && db_connection
+   pg_client pg_restore -l < copia.dump | grep -vE ' SCHEMA - public | (COMMENT|ACL) - SCHEMA public ' > lista.txt
+   docker run --rm -i -v "$PWD/certs:/app/certs:ro" -v "$PWD/lista.txt:/lista.txt:ro" \
+     -e PGUSER -e PGPASSWORD -e PGHOST -e PGPORT -e PGDATABASE -e PGSSLMODE -e PGSSLROOTCERT "$PG_IMAGE" \
+     sh -c 'pg_restore -L /lista.txt -d "$PGDATABASE" --clean --if-exists --no-owner --no-acl --single-transaction --exit-on-error' < copia.dump
    ```
 4. Arranca la app y comprueba que todo está en su sitio.
 

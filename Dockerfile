@@ -38,6 +38,8 @@ COPY --from=builder /app/public ./public
 # con «npx prisma migrate deploy», que lee DATABASE_URL del .env del compose.
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.mjs ./
+# Certificado raíz de Supabase: DATABASE_URL lo usa en sslrootcert.
+COPY --from=builder /app/certs ./certs
 
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
